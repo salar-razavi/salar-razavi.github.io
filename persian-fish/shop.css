@@ -96,6 +96,12 @@ main{display:block;max-width:1180px;margin:0 auto;padding:22px 16px 120px;outlin
 .pimg.whole{background:linear-gradient(160deg,#E7EFEA 0%,#D5E5DE 100%)}
 .pimg.big img{width:92%}
 .ptag{position:absolute;top:12px;right:12px;background:#fff;color:var(--purple);font:400 15px var(--disp);padding:5px 12px 4px;border-radius:999px;box-shadow:0 4px 10px rgba(22,48,45,.08)}
+.ptag.staff{background:var(--purple);color:#fff;box-shadow:0 6px 16px rgba(75,49,131,.28)}
+.staff-tag{display:inline-flex;align-items:center;gap:6px;background:var(--purple);color:#fff;font:400 15px/1 var(--disp);padding:7px 13px 6px;border-radius:999px;white-space:nowrap;vertical-align:middle}
+.staff-tag::before{content:"";width:7px;height:7px;border-radius:50%;background:#fff;opacity:.85}
+.pd-info>.staff-tag{margin:2px 0 8px}
+.box>.staff-tag{margin-bottom:10px}
+.sec-h.staff-h{justify-content:flex-start;align-items:center;gap:12px;margin-top:40px}
 .pbody{display:flex;flex-direction:column;gap:4px;padding:16px 18px 18px;flex:1}
 .pbody h3{font-size:24px;color:var(--ink)}
 .pbody p{margin:0;color:var(--mute);font-size:14.5px;line-height:1.7}
@@ -126,8 +132,11 @@ main{display:block;max-width:1180px;margin:0 auto;padding:22px 16px 120px;outlin
 .refcode{font:700 18px/1 "Estedad",sans-serif;letter-spacing:.08em;color:var(--purple)}
 .share{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
 .tx.wait .ic{background:var(--paper2);color:var(--mute)}
-.chips.bands{display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));margin-top:10px}
-.chips.bands .chip b{font:700 16px/1.35 "Estedad",sans-serif;word-spacing:1px}
+.chips.sizes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+.chips.sizes .chip{padding:12px 14px}
+.chips.sizes .chip .cp{margin-top:6px;font-size:13.5px;font-weight:700;color:var(--ink)}
+.chips.sizes .chip[aria-pressed=true] .cp{color:var(--purple)}
+@media(max-width:520px){.chips.sizes{grid-template-columns:1fr}.chips.sizes .chip{display:grid;grid-template-columns:auto 1fr;column-gap:10px;align-items:baseline}.chips.sizes .chip .cp{grid-column:1/-1;margin-top:2px}}
 
 /* how it works */
 .steps{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;counter-reset:s}
@@ -430,3 +439,4 @@ main{display:block;max-width:1180px;margin:0 auto;padding:22px 16px 120px;outlin
   main{padding:0;max-width:none}
   .invoice{box-shadow:none;border-radius:0;padding:0;max-width:none}
 }
+@media(max-width:599px){.strip-cut{display:none}}

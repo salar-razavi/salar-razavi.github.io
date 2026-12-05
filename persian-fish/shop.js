@@ -1,0 +1,666 @@
+(function () {
+  'use strict';
+
+  /* ================= settings: sample values, change these to the real ones ================= */
+  var CFG = {
+    cutoffHour: 12,            // orders for a Tuesday close on the Monday before, at this hour (Tehran time)
+    weeksAhead: 4,             // how many Tuesdays the customer can pick from
+    closed: [],                // Tuesdays with no delivery, as 'YYYY-MM-DD' (Gregorian), e.g. holidays
+    shipFee: 90000,            // delivery fee for each Tuesday
+    freeOver: 2500000,         // a Tuesday's items above this total ship free
+    signupGift: 100000,        // wallet gift for a new account (0 to turn off)
+    species: {
+      trout: { name: 'قزل‌آلا', kg: 950000, f600: 1190000, f1200: 2290000,
+        sizes: [{ name: 'کوچک', min: 1, max: 1.2 }, { name: 'متوسط', min: 1.2, max: 1.4 }, { name: 'بزرگ', min: 1.4, max: 1.6 }] },
+      salmon: { name: 'قزل‌سالمون', kg: 1200000, f600: 1490000, f1200: 2890000,
+        sizes: [{ name: 'متوسط', min: 1.5, max: 2 }, { name: 'بزرگ', min: 2, max: 2.5 }] }
+    },
+    codes: {
+      WELCOME: { type: 'amount', value: 100000, min: 1000000, first: true, label: '۱۰۰ هزار تومان تخفیف اولین خرید' },
+      FISH10: { type: 'percent', value: 10, max: 250000, label: '۱۰٪ تخفیف تا سقف ۲۵۰ هزار تومان' }
+    }
+  };
+  var PRODUCTS = {
+    f600: { id: 'f600', kind: 'fillet', grams: 600, title: 'فیله‌ی ۶۰۰ گرمی', img: 'img/pack.webp',
+      lead: 'فیله‌ی بی‌استخوان و تازه، صید همون دوشنبه، با برچسب تاریخ صید.' },
+    f1200: { id: 'f1200', kind: 'fillet', grams: 1200, title: 'فیله‌ی ۱۲۰۰ گرمی', img: 'img/pack.webp',
+      lead: 'همون فیله‌ی بی‌استخوان، توی بسته‌ی بزرگ‌تر برای خانواده و مهمونی.' },
+    whole: { id: 'whole', kind: 'whole', title: 'ماهی کامل، عددی و وزنی', img: 'img/trout.webp',
+      lead: 'ماهی رو عددی و بر اساس سایز می‌خری و قیمتش با وزن حساب می‌شه. پاک کردن رایگانه.' }
+  };
+  var ORDER_OF = ['f600', 'f1200', 'whole'];
+
+  /* ================= helpers ================= */
+  var $ = function (s, r) { return (r || document).querySelector(s); };
+  var DIG = '۰۱۲۳۴۵۶۷۸۹';
+  function fa(x) { return String(x).replace(/\d/g, function (d) { return DIG[d]; }); }
+  function en(x) { return String(x).replace(/[۰-۹]/g, function (d) { return DIG.indexOf(d); }).replace(/[٠-٩]/g, function (d) { return '٠١٢٣٤٥٦٧٨٩'.indexOf(d); }); }
+  function sep(n) { return fa(Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',')).replace(/,/g, '٬'); }
+  function money(n) { return n === 0 ? 'رایگان' : sep(n) + ' تومان'; }
+  function kg(x) { return fa(String(+(+x).toFixed(2))).replace('.', '٫'); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function r1000(n) { return Math.round(n / 1000) * 1000; }
+  function uid(p) { return p + Math.floor(100000 + Math.random() * 900000); }
+  var ICONS = {
+    info: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>',
+    check: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+    x: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+    trash: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V5h4v2M7 7l1 13h8l1-13"/></svg>',
+    shield: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg>',
+    snow: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v20M3.3 7l17.4 10M20.7 7L3.3 17M9 4l3 2 3-2M9 20l3-2 3 2"/></svg>',
+    scale: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9h14l-1.5 11h-11z"/><circle cx="12" cy="14" r="3"/><path d="M12 14l1.5-1.5M8 9V6h8v3"/></svg>',
+    plus: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
+    minus: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg>',
+    gift: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="9" width="18" height="12" rx="2"/><path d="M12 9v12M3 13h18M12 9c-2-4-6-4-6-1.5S10 9 12 9zm0 0c2-4 6-4 6-1.5S14 9 12 9z"/></svg>',
+    home: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v10h13V10"/></svg>',
+    wallet: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="3"/><path d="M3 10h18"/><circle cx="16.5" cy="14.5" r="1.2"/></svg>',
+    box: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5z"/><path d="M3 7.5l9 4.5 9-4.5M12 12v9"/></svg>',
+    pin: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>',
+    user: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>'
+  };
+
+  /* ================= store (this device only) ================= */
+  var KEY = 'pf_shop_v1';
+  var S = load();
+  function blank() { return { v: 1, cart: [], code: null, user: null, users: {}, orders: {}, leads: [] }; }
+  function load() { try { var s = JSON.parse(localStorage.getItem(KEY)); if (s && s.v === 1) { return s; } } catch (e) { } return blank(); }
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { } }
+  function me() { return S.user ? S.users[S.user] : null; }
+  function balance(u) { u = u || me(); return u ? u.tx.reduce(function (a, t) { return a + t.amt; }, 0) : 0; }
+  function addTx(u, amt, desc, at, ref) { u.tx.push({ id: uid('T'), amt: amt, desc: desc, at: at || Date.now(), ref: ref || '' }); }
+  function myOrders() { var u = me(); if (!u) { return []; } return Object.keys(S.orders).map(function (k) { return S.orders[k]; }).filter(function (o) { return o.phone === u.phone && o.kind === 'order'; }).sort(function (a, b) { return b.created - a.created; }); }
+
+  /* ================= dates: Tuesdays, Tehran time ================= */
+  var DAY = 864e5;
+  function tehranNow() {
+    var g = {};
+    new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Tehran', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' })
+      .formatToParts(new Date()).forEach(function (x) { g[x.type] = x.value; });
+    return { day: Date.UTC(+g.year, +g.month - 1, +g.day), h: +g.hour, m: +g.minute };
+  }
+  function iso(ms) { return new Date(ms).toISOString().slice(0, 10); }
+  function msOf(isoStr) { return Date.parse(isoStr + 'T00:00:00Z'); }
+  function jp(ms) {
+    var r = {};
+    new Intl.DateTimeFormat('fa-IR-u-ca-persian', { timeZone: 'UTC', year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' })
+      .formatToParts(new Date(ms)).forEach(function (x) { r[x.type] = x.value; });
+    return r;
+  }
+  function dm(ms) { var r = jp(ms); return r.day + ' ' + r.month; }
+  function dmy(ms) { var r = jp(ms); return r.day + ' ' + r.month + ' ' + r.year; }
+  function tueLabel(isoStr) { return 'سه‌شنبه ' + dm(msOf(isoStr)); }
+  function cutLabel(isoStr) { return 'دوشنبه ' + dm(msOf(isoStr) - DAY) + '، ساعت ' + fa(CFG.cutoffHour); }
+  function tuesdays() {
+    var t = tehranNow(), dow = new Date(t.day).getUTCDay(), ahead = (2 - dow + 7) % 7;
+    if (ahead === 0 || (dow === 1 && t.h * 60 + t.m >= CFG.cutoffHour * 60)) { ahead += 7; }
+    var out = [], d = t.day + ahead * DAY, guard = 0;
+    while (out.length < CFG.weeksAhead && guard++ < 30) { var s = iso(d); if (CFG.closed.indexOf(s) < 0) { out.push(s); } d += 7 * DAY; }
+    return out;
+  }
+  function open(isoStr) { return tuesdays().indexOf(isoStr) >= 0; }
+  // the moment orders for this Tuesday close, as a UTC timestamp (Tehran is UTC+3:30)
+  function cutoffAt(isoStr) { return msOf(isoStr) - DAY + CFG.cutoffHour * 3600e3 - 3.5 * 3600e3; }
+  function left(isoStr) {
+    var ms = Math.max(0, cutoffAt(isoStr) - Date.now()), d = Math.floor(ms / DAY), h = Math.floor(ms % DAY / 3600e3), m = Math.floor(ms % 3600e3 / 60e3);
+    var p = []; if (d) { p.push(fa(d) + ' روز'); } if (h) { p.push(fa(h) + ' ساعت'); } if (!d) { p.push(fa(m) + ' دقیقه'); }
+    return p.join(' و ');
+  }
+  function calPage(isoStr, cls, note) {
+    var r = jp(msOf(isoStr));
+    return '<span class="cal ' + (cls || '') + '" aria-hidden="true"><i>' + r.month + '</i><b>' + r.day + '</b><span>' + (note || 'سه‌شنبه') + '</span></span>';
+  }
+
+  /* ================= pricing ================= */
+  function sizeOf(l) { return CFG.species[l.sp].sizes[l.size]; }
+  function unit(l) {
+    var sp = CFG.species[l.sp];
+    return l.pid === 'whole' ? r1000(sizeOf(l).max * sp.kg) : sp['f' + PRODUCTS[l.pid].grams];
+  }
+  function lineTitle(l) { return l.pid === 'whole' ? CFG.species[l.sp].name + ' کامل' : 'فیله‌ی ' + CFG.species[l.sp].name + '، ' + fa(PRODUCTS[l.pid].grams) + ' گرمی'; }
+  function lineMeta(l) {
+    if (l.pid !== 'whole') { return 'بسته‌ی ' + fa(PRODUCTS[l.pid].grams) + ' گرمی، بی‌استخوان'; }
+    var z = sizeOf(l);
+    return 'سایز ' + z.name + ' (' + kg(z.min) + ' تا ' + kg(z.max) + ' کیلو)، ' + (l.clean ? 'پاک‌شده، رایگان' : 'پاک‌نشده');
+  }
+  function keyOf(l) { return [l.pid, l.sp, l.size, l.clean ? 1 : 0, l.ship].join('|'); }
+  function checkCode(code, sub) {
+    var c = CFG.codes[code];
+    if (!c) { return { err: 'این کد تخفیف معتبر نیست.' }; }
+    if (c.first && myOrders().some(function (o) { return o.status === 'paid' && !o.sample; })) { return { err: 'این کد فقط برای اولین خرید است.' }; }
+    if (c.min && sub < c.min) { return { err: 'این کد برای خرید بالای ' + money(c.min) + ' است.' }; }
+    var off = c.type === 'percent' ? Math.min(r1000(sub * c.value / 100), c.max || Infinity) : c.value;
+    return { off: Math.min(off, sub), label: c.label };
+  }
+  function calc(lines, useWallet) {
+    var map = {}, sub = 0, ship = 0, whole = false;
+    lines.forEach(function (l) {
+      var g = map[l.ship] || (map[l.ship] = { ship: l.ship, lines: [], sub: 0 });
+      var u = unit(l); g.lines.push(l); g.sub += u * l.qty; sub += u * l.qty; if (l.pid === 'whole') { whole = true; }
+    });
+    var groups = Object.keys(map).sort().map(function (k) { var g = map[k]; g.fee = g.sub >= CFG.freeOver ? 0 : CFG.shipFee; ship += g.fee; return g; });
+    var cr = S.code ? checkCode(S.code, sub) : null, disc = cr && !cr.err ? cr.off : 0;
+    var before = sub - disc + ship, w = useWallet ? Math.min(balance(), before) : 0;
+    return { groups: groups, sub: sub, ship: ship, disc: disc, cr: cr, before: before, wallet: w, pay: before - w, whole: whole };
+  }
+  function cartCount() { return S.cart.reduce(function (a, l) { return a + l.qty; }, 0); }
+
+  /* ================= small pieces ================= */
+  function stepper(val, dec, inc, sm) {
+    return '<span class="stepper' + (sm ? ' sm' : '') + '"><button type="button" ' + inc + ' aria-label="یکی بیشتر">+</button><output aria-live="polite">' + fa(val) + '</output><button type="button" ' + dec + ' aria-label="یکی کمتر"' + (val <= 1 && !sm ? ' disabled' : '') + '>−</button></span>';
+  }
+  function rows(t, payLabel) {
+    var h = '<dl class="rows"><div><dt>جمع محصولات</dt><dd>' + money(t.sub || 0).replace('رایگان', '۰ تومان') + '</dd></div>';
+    if (t.disc) { h += '<div class="minus"><dt>تخفیف</dt><dd>' + sep(t.disc) + '− تومان</dd></div>'; }
+    h += '<div><dt>هزینه‌ی ارسال' + (t.groups && t.groups.length > 1 ? ' (' + fa(t.groups.length) + ' سه‌شنبه)' : '') + '</dt><dd>' + money(t.ship) + '</dd></div>';
+    if (t.wallet) { h += '<div class="minus"><dt>از کیف پول</dt><dd>' + sep(t.wallet) + '− تومان</dd></div>'; }
+    h += '<div class="total"><dt>' + (payLabel || 'قابل پرداخت') + '</dt><dd>' + sep(t.pay) + ' <small>تومان</small></dd></div></dl>';
+    return h;
+  }
+  function info(text, warn) { return '<div class="info' + (warn ? ' warn' : '') + '">' + ICONS.info + '<div>' + text + '</div></div>'; }
+  function thumb(pid) { return '<span class="thumb"><img src="' + PRODUCTS[pid].img + '" alt=""></span>'; }
+
+  /* ================= views ================= */
+  function vHome() {
+    var t = tuesdays()[0];
+    var cards = ORDER_OF.map(function (id) {
+      var p = PRODUCTS[id], from;
+      if (p.kind === 'fillet') { from = Math.min(CFG.species.trout['f' + p.grams], CFG.species.salmon['f' + p.grams]); }
+      else { from = Math.min(r1000(CFG.species.trout.sizes[0].max * CFG.species.trout.kg), r1000(CFG.species.salmon.sizes[0].max * CFG.species.salmon.kg)); }
+      var tag = p.kind === 'fillet' ? fa(p.grams) + ' گرم' : 'عددی و وزنی';
+      var ice = p.kind === 'fillet' ? '<img class="ice" src="img/ice3.webp" alt="" style="left:14px;bottom:12px"><img class="ice" src="img/ice5.webp" alt="" style="right:18px;bottom:22px;width:34px">' : '<img class="ice" src="img/ice1.webp" alt="" style="left:16px;top:16px;width:38px">';
+      return '<a class="pcard" href="#/p/' + id + '"><div class="pimg' + (p.kind === 'whole' ? ' whole' : (p.grams === 1200 ? ' big' : '')) + '"><span class="ptag">' + tag + '</span>' + ice + '<img src="' + p.img + '" alt="" loading="lazy"></div>' +
+        '<div class="pbody"><h3>' + p.title + '</h3><p>' + p.lead + '</p><div class="pfoot"><span class="price"><small>از </small>' + sep(from) + ' <small>تومان</small></span><span class="go">انتخاب</span></div></div></a>';
+    }).join('');
+    return '<section class="week">' + calPage(t, 'lg') +
+      '<div><h1>ماهی تازه برای ' + tueLabel(t) + '</h1><p>صید دوشنبه، ارسال سه‌شنبه روی یخ به همه‌ی منطقه‌های تهران.</p><span class="cd">مهلت سفارش: <b data-left="' + t + '">' + left(t) + '</b></span></div></section>' +
+      '<div class="sec-h"><h2>محصولات</h2><p>قزل‌آلا و قزل‌سالمون</p></div><div class="pgrid">' + cards + '</div>' +
+      '<div class="sec-h"><h2>ماهی کامل چطور حساب می‌شه؟</h2></div><div class="steps">' +
+      '<div class="step"><span class="n">۱</span><div><h3>سایز رو انتخاب کن</h3><p>قیمت سقف وزن همون سایز رو می‌پردازی؛ مثلاً برای ۱٫۲ تا ۱٫۴ کیلو، قیمت ۱٫۴ کیلو.</p></div></div>' +
+      '<div class="step"><span class="n">۲</span><div><h3>دوشنبه وزن‌کشی</h3><p>اگه ماهیت سبک‌تر بود، فرقش برمی‌گرده به کیف پولت. اگه سنگین‌تر بود، مهمون ما.</p></div></div>' +
+      '<div class="step"><span class="n">۳</span><div><h3>سه‌شنبه دم در</h3><p>اگه بخوای رایگان پاکش می‌کنیم و روی یخ به دستت می‌رسه.</p></div></div></div>' +
+      '<div class="sec-h"><h2>سوال‌های پرتکرار</h2><a class="link" href="#/faq">همه‌ی سوال‌ها</a></div>' + faqList(4) +
+      '<section class="remind"><h2>هر هفته یادم بنداز</h2><p>شماره‌ت رو بذار، هر هفته قبل از بسته شدن سفارش‌ها یه پیامک یادآوری می‌گیری.</p>' +
+      '<form data-form="remind"><input name="phone" inputmode="tel" autocomplete="tel" placeholder="۰۹۱۲۳۴۵۶۷۸۹" aria-label="شماره موبایل"><button class="btn ink" type="submit">ثبت شماره</button></form></section>';
+  }
+
+  var FAQ = [
+    ['ماهی‌ها از کجا میان؟', 'از مزرعه‌های رودخانه‌ای خودمون بیرون از تهران. ماهی توی آب جاری و سرد بزرگ می‌شه، برای همین گوشتش سفت‌تره و بوی لجن نمی‌گیره.'],
+    ['چرا فقط سه‌شنبه‌ها ارسال دارید؟', 'ماهی رو فقط به تعداد سفارش‌های همون هفته صید می‌کنیم. دوشنبه صید، وزن‌کشی و بسته‌بندی، سه‌شنبه ارسال روی یخ. سفارش هر هفته تا دوشنبه ساعت ۱۲ باز است.'],
+    ['قیمت ماهی کامل چطور حساب می‌شه؟', 'ماهی کامل رو عددی و بر اساس سایز می‌خری و قیمت سقف وزن همون سایز رو می‌پردازی. دوشنبه وزن‌کشی می‌شه؛ اگه سبک‌تر بود، فرقش به کیف پولت برمی‌گرده و اگه سنگین‌تر بود، مهمون ما.'],
+    ['پاک کردن ماهی هزینه داره؟', 'نه، رایگانه. موقع انتخاب ماهی کامل، گزینه‌ی پاک کردن رو بزن تا شکمش خالی و تمیز به دستت برسه.'],
+    ['فیله‌ها چطور بسته‌بندی می‌شن؟', 'فیله‌ها بی‌استخوان‌اند و توی بسته‌های ۶۰۰ گرمی و ۱۲۰۰ گرمی بسته‌بندی می‌شن و برچسب تاریخ صید می‌خورن. تازه‌اند، نه منجمد.'],
+    ['به کجاها ارسال دارید؟', 'به همه‌ی منطقه‌های تهران، از ۱ تا ۲۲. بسته‌ها با پیک و توی جعبه‌ی یونولیتی روی یخ می‌رسن.'],
+    ['کیف پول به چه دردی می‌خوره؟', 'اختلاف وزن ماهی‌ها و هدیه‌ها به کیف پولت میاد. موقع پرداخت می‌تونی تمام یا بخشی از مبلغ رو از کیف پول بدی.'],
+    ['ماهی تازه رو چطور نگه دارم؟', 'بلافاصله بذارش توی سردترین قسمت یخچال و بهتره تا یکی دو روز مصرفش کنی. اگه دیرتر می‌خوای، همون روز فریزش کن.']
+  ];
+  function faqList(n) { return '<div class="faq">' + FAQ.slice(0, n || FAQ.length).map(function (q) { return '<details><summary>' + q[0] + '</summary><p>' + q[1] + '</p></details>'; }).join('') + '</div>'; }
+  function vFaq() { return '<div class="page-h"><h1>سوال‌های پرتکرار</h1></div>' + faqList() + '<div class="actions"><a class="btn" href="#/">رفتن به محصولات</a></div>'; }
+
+  /* product page */
+  var SEL = {};
+  function sel(pid) {
+    var days = tuesdays(), s = SEL[pid];
+    if (!s) { s = SEL[pid] = { sp: 'trout', size: 1, qty: 1, clean: true, ship: days[0] }; }
+    if (days.indexOf(s.ship) < 0) { s.ship = days[0]; }
+    if (s.size >= CFG.species[s.sp].sizes.length) { s.size = 0; }
+    return s;
+  }
+  function vProduct(pid) {
+    var p = PRODUCTS[pid]; if (!p) { return vHome(); }
+    var s = sel(pid), days = tuesdays(), l = { pid: pid, sp: s.sp, size: s.size, clean: s.clean, ship: s.ship, qty: s.qty };
+    var spChips = Object.keys(CFG.species).map(function (k) {
+      var sp = CFG.species[k], pr = p.kind === 'fillet' ? sep(sp['f' + p.grams]) + ' تومان' : 'کیلویی ' + sep(sp.kg) + ' تومان';
+      return '<button type="button" class="chip" data-a="sp" data-v="' + k + '" aria-pressed="' + (s.sp === k) + '"><b>' + sp.name + '</b><small>' + pr + '</small></button>';
+    }).join('');
+    var h = '<div class="pd"><div class="pd-media">' + (p.kind === 'fillet' ? '<img class="ice" src="img/ice0.webp" alt="" style="left:6%;top:10%"><img class="ice" src="img/ice4.webp" alt="" style="right:8%;bottom:16%;width:40px">' : '<img class="ice" src="img/ice2.webp" alt="" style="left:7%;bottom:14%">') +
+      '<img class="main" src="' + p.img + '" alt="' + esc(p.title) + '">' + (p.kind === 'fillet' ? '<span class="note">بسته‌ی ' + fa(p.grams) + ' گرمی، بی‌استخوان، تازه</span>' : '') + '</div><div class="pd-info">' +
+      '<nav class="crumb"><a href="#/">محصولات</a> / ' + p.title + '</nav><h1>' + p.title + '</h1><p class="lead">' + p.lead + '</p>' +
+      '<fieldset class="opt"><legend>نوع ماهی</legend><div class="chips">' + spChips + '</div></fieldset>';
+    if (p.kind === 'whole') {
+      var sizes = CFG.species[s.sp].sizes.map(function (z, i) {
+        return '<button type="button" class="chip" data-a="size" data-v="' + i + '" aria-pressed="' + (s.size === i) + '"><b>' + z.name + '، ' + kg(z.min) + ' تا ' + kg(z.max) + ' کیلو</b><small>هر عدد ' + sep(r1000(z.max * CFG.species[s.sp].kg)) + ' تومان</small></button>';
+      }).join('');
+      h += '<fieldset class="opt"><legend>سایز <small>قیمت بر اساس سقف وزن هر سایزه</small></legend><div class="chips">' + sizes + '</div></fieldset>' +
+        '<fieldset class="opt"><legend>پاک کردن</legend><label class="check' + (s.clean ? ' on' : '') + '"><input type="checkbox" data-a="clean"' + (s.clean ? ' checked' : '') + '><span><b>شکمش رو خالی و پاک کنید</b><small>رایگان؛ ماهی تمیز و آماده‌ی پخت می‌رسه.</small></span></label></fieldset>' +
+        info('ماهی‌ها دوشنبه وزن‌کشی می‌شن. اگه سبک‌تر از ' + kg(sizeOf(l).max) + ' کیلو بود، فرقش به کیف پولت برمی‌گرده؛ اگه سنگین‌تر بود، مهمون ما.');
+    }
+    h += '<fieldset class="opt"><legend>تعداد <small>' + (p.kind === 'whole' ? 'عدد ماهی' : 'بسته') + '</small></legend>' + stepper(s.qty, 'data-a="qty-"', 'data-a="qty+"') + '</fieldset>' +
+      '<fieldset class="opt"><legend>روز ارسال <small>ارسال فقط سه‌شنبه‌هاست</small></legend><div class="days" role="radiogroup" aria-label="انتخاب سه‌شنبه">' +
+      days.map(function (d, i) {
+        return '<button type="button" class="day" role="radio" data-a="day" data-v="' + d + '" aria-checked="' + (s.ship === d) + '" aria-label="' + tueLabel(d) + '">' + calPage(d) + '<em>' + (i === 0 ? 'نزدیک‌ترین' : 'هفته‌ی ' + ['', 'بعد', 'سوم', 'چهارم', 'پنجم', 'ششم'][i]) + '</em></button>';
+      }).join('') + '</div>' +
+      '<p class="small muted">سفارش برای ' + tueLabel(s.ship) + ' تا ' + cutLabel(s.ship) + ' باز است.</p></fieldset>' +
+      '<details class="more"><summary>جزئیات و نگهداری</summary><div>' + (p.kind === 'fillet' ? 'فیله‌ی بی‌استخوان با پوست، از ماهی صید همون دوشنبه. هر بسته برچسب وزن و تاریخ صید داره. تازه است، نه منجمد؛ توی سردترین قسمت یخچال بذار و بهتره تا یکی دو روز مصرف بشه یا همون روز فریزش کن.' : 'ماهی کامل با سر و دم. اگه پاک کردن رو انتخاب کنی، شکمش خالی و تمیز می‌شه. وزن واقعی هر ماهی بعد از وزن‌کشی توی سفارش‌هات نوشته می‌شه.') + '</div></details>' +
+      '<div class="buybar"><div class="buybar-in"><span class="sum"><small>' + fa(s.qty) + ' × ' + sep(unit(l)) + '</small><span class="price">' + sep(unit(l) * s.qty) + ' <small>تومان</small></span></span><button type="button" class="btn" data-a="add">افزودن به سبد</button></div></div></div></div>';
+    return h;
+  }
+
+  /* cart */
+  function vCart() {
+    var days = tuesdays();
+    if (!S.cart.length) {
+      return '<div class="empty"><img src="img/box0.webp" alt=""><h1>سبدت خالیه</h1><p>یه فیله یا ماهی کامل برای سه‌شنبه انتخاب کن.</p><a class="btn" href="#/">رفتن به محصولات</a></div>';
+    }
+    var t = calc(S.cart, false), stale = false;
+    var groups = t.groups.map(function (g) {
+      var ok = open(g.ship); if (!ok) { stale = true; }
+      var opts = days.map(function (d) { return '<option value="' + d + '"' + (d === g.ship ? ' selected' : '') + '>' + tueLabel(d) + '</option>'; }).join('') + (ok ? '' : '<option value="' + g.ship + '" selected disabled>' + tueLabel(g.ship) + '، مهلتش گذشته</option>');
+      return '<section class="ticket"><div class="ticket-h">' + calPage(g.ship, 'sm') + '<div><h2>ارسال ' + tueLabel(g.ship) + '</h2><p>' + (ok ? 'مهلت سفارش: ' + cutLabel(g.ship) : 'مهلت سفارش برای این سه‌شنبه تموم شده؛ یه روز دیگه انتخاب کن.') + '</p>' +
+        '<label class="small"><span class="muted">تغییر روز: </span><select data-a="cship" data-from="' + g.ship + '" aria-label="تغییر سه‌شنبه‌ی ارسال">' + opts + '</select></label></div></div>' +
+        g.lines.map(function (l) {
+          var k = keyOf(l);
+          return '<div class="line">' + thumb(l.pid) + '<div><h3>' + lineTitle(l) + '</h3><div class="meta">' + lineMeta(l) + '</div><div class="row">' + stepper(l.qty, 'data-a="cq-" data-k="' + k + '"', 'data-a="cq+" data-k="' + k + '"', true) +
+            '<button type="button" class="rm" data-a="crm" data-k="' + k + '">' + ICONS.trash + 'حذف</button></div></div><div class="lp"><span class="price">' + sep(unit(l) * l.qty) + '</span><small class="muted">' + (l.qty > 1 ? 'هر عدد ' + sep(unit(l)) : 'تومان') + '</small></div></div>';
+        }).join('') +
+        '<div class="ticket-f"><span>هزینه‌ی ارسال این سه‌شنبه' + (g.fee ? '، بالای ' + sep(CFG.freeOver) + ' تومان رایگانه' : '') + '</span><b>' + money(g.fee) + '</b></div></section>';
+    }).join('');
+    var codeBox = S.code && t.cr && !t.cr.err
+      ? '<div class="applied"><span>کد <b>' + esc(S.code) + '</b> اعمال شد<br><small>' + t.cr.label + '</small></span><button type="button" class="link red" data-a="code-rm">حذف</button></div>'
+      : '<form class="code" data-form="code"><input name="code" autocomplete="off" placeholder="کد تخفیف" aria-label="کد تخفیف" value="' + esc(S.code || '') + '"><button class="btn ink" type="submit">اعمال</button></form>' +
+        (t.cr && t.cr.err ? '<p class="msg err">' + t.cr.err + '</p>' : '<p class="small muted" style="margin:8px 0 0">کد آزمایشی: WELCOME یا FISH10</p>');
+    return '<div class="page-h"><h1>سبد خرید</h1><span class="muted">' + fa(cartCount()) + ' قلم</span></div><div class="two"><div>' + (stale ? info('مهلت سفارش یکی از سه‌شنبه‌ها تموم شده. روز ارسالش رو عوض کن تا بتونی ادامه بدی.', true) + '<br>' : '') + groups + '</div>' +
+      '<aside class="side"><div class="box"><h2>کد تخفیف</h2>' + codeBox + '</div><div class="box"><h2>صورت‌حساب</h2>' + rows(t) +
+      (t.whole ? info('برای ماهی کامل، قیمت سقف وزن حساب شده. بعد از وزن‌کشی، اختلافش به کیف پولت برمی‌گرده.') : '') +
+      '<div style="margin-top:16px"><a class="btn wide" href="#/checkout"' + (stale ? ' aria-disabled="true" style="opacity:.45;pointer-events:none"' : '') + '>ادامه و ثبت سفارش</a></div>' +
+      '<div class="trust"><div>' + ICONS.shield + 'پرداخت امن از درگاه بانکی</div><div>' + ICONS.snow + 'ارسال روی یخ، توی جعبه‌ی یونولیتی</div><div>' + ICONS.scale + 'اختلاف وزن، برگشت به کیف پول</div></div></div></aside></div>';
+  }
+
+  /* login */
+  var LOGIN = { step: 'phone', phone: '', code: '', err: '' };
+  function vLogin(next) {
+    var h = '<div class="auth"><span class="logo"><img src="img/logo.webp" alt=""></span>';
+    if (LOGIN.step === 'phone') {
+      h += '<h1>ورود یا ثبت‌نام</h1><p>با شماره موبایلت وارد شو؛ اگه حساب نداری، همین‌جا ساخته می‌شه.</p><form data-form="lphone" data-next="' + esc(next || '') + '"><div class="field"><label for="ph">شماره موبایل</label><input id="ph" name="phone" class="ltr" inputmode="tel" autocomplete="tel" placeholder="۰۹۱۲۳۴۵۶۷۸۹" value="' + esc(LOGIN.phone) + '">' + (LOGIN.err ? '<span class="err">' + LOGIN.err + '</span>' : '') + '</div><button class="btn wide" type="submit">دریافت کد</button></form>';
+    } else if (LOGIN.step === 'code') {
+      h += '<h1>کد ورود</h1><p>کد ۵ رقمی به شماره‌ی <b class="num">' + fa(LOGIN.phone) + '</b> فرستاده شد.</p><div class="demo-code">نسخه‌ی آزمایشی، پیامکی فرستاده نمی‌شه. کد: <b>' + fa(LOGIN.code) + '</b></div>' +
+        '<form data-form="lcode" data-next="' + esc(next || '') + '"><div class="field"><label for="otp">کد</label><input id="otp" name="code" class="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="5">' + (LOGIN.err ? '<span class="err">' + LOGIN.err + '</span>' : '') + '</div><button class="btn wide" type="submit">ورود</button></form><p><button type="button" class="link" data-a="lback">عوض کردن شماره</button></p>';
+    } else {
+      h += '<h1>خوش اومدی</h1><p>اسمت رو بنویس تا روی سفارش‌ها و فاکتورها بیاد.</p><form data-form="lname" data-next="' + esc(next || '') + '"><div class="field"><label for="nm">نام و نام خانوادگی</label><input id="nm" name="name" autocomplete="name">' + (LOGIN.err ? '<span class="err">' + LOGIN.err + '</span>' : '') + '</div><button class="btn wide" type="submit">ساخت حساب</button></form>' +
+        (CFG.signupGift ? '<p class="small">' + sep(CFG.signupGift) + ' تومان هدیه‌ی عضویت به کیف پولت اضافه می‌شه.</p>' : '');
+    }
+    return h + '</div>';
+  }
+
+  /* checkout */
+  var CO = { addr: null, newAddr: false, wallet: true, err: '' };
+  var DISTRICTS = Array.apply(null, Array(22)).map(function (_, i) { return 'منطقه‌ی ' + fa(i + 1); });
+  function addrForm(a, formName) {
+    a = a || {};
+    return '<form data-form="' + formName + '" data-id="' + esc(a.id || '') + '" class="box" style="margin-top:10px"><div class="grid2"><div class="field"><label for="at">عنوان</label><input id="at" name="title" placeholder="خونه، محل کار" value="' + esc(a.title || '') + '"></div>' +
+      '<div class="field"><label for="ad">منطقه</label><select id="ad" name="district">' + DISTRICTS.map(function (d, i) { return '<option value="' + (i + 1) + '"' + (+a.district === i + 1 ? ' selected' : '') + '>' + d + '</option>'; }).join('') + '</select></div></div>' +
+      '<div class="field"><label for="aa">نشانی</label><textarea id="aa" name="addr" placeholder="خیابان، کوچه، پلاک">' + esc(a.addr || '') + '</textarea></div>' +
+      '<div class="grid2"><div class="field"><label for="au">واحد</label><input id="au" name="unit" value="' + esc(a.unit || '') + '"></div><div class="field"><label for="ap">کد پستی <span class="muted">(اختیاری)</span></label><input id="ap" name="post" class="ltr" inputmode="numeric" value="' + esc(a.post || '') + '"></div></div>' +
+      '<div class="grid2"><div class="field"><label for="ar">تحویل‌گیرنده</label><input id="ar" name="recv" value="' + esc(a.recv || (me() ? me().name : '')) + '"></div><div class="field"><label for="am">موبایل تحویل‌گیرنده</label><input id="am" name="rphone" class="ltr" inputmode="tel" value="' + esc(a.rphone || (me() ? fa(me().phone) : '')) + '"></div></div>' +
+      '<p class="msg err" data-err></p><div class="actions" style="justify-content:flex-start;margin-top:4px"><button class="btn sm" type="submit">ذخیره‌ی آدرس</button><button class="btn sm ghost" type="button" data-a="addr-cancel">انصراف</button></div></form>';
+  }
+  function addrLine(a) { return DISTRICTS[a.district - 1] + '، ' + esc(a.addr) + (a.unit ? '، واحد ' + esc(fa(a.unit)) : ''); }
+  function vCheckout() {
+    var u = me();
+    if (!S.cart.length) { return vCart(); }
+    var bad = S.cart.some(function (l) { return !open(l.ship); });
+    if (bad) { return vCart(); }
+    if (!CO.addr || !u.addresses.some(function (a) { return a.id === CO.addr; })) { var d = u.addresses.filter(function (a) { return a.def; })[0] || u.addresses[0]; CO.addr = d ? d.id : null; }
+    var bal = balance(), t = calc(S.cart, CO.wallet && bal > 0);
+    var addrs = u.addresses.map(function (a) {
+      return '<label class="radio-card' + (CO.addr === a.id ? ' on' : '') + '"><input type="radio" name="addr" data-a="addr" value="' + a.id + '"' + (CO.addr === a.id ? ' checked' : '') + '><span><b>' + esc(a.title || 'آدرس') + '</b><small>' + addrLine(a) + '</small><small>تحویل‌گیرنده: ' + esc(a.recv) + '، ' + esc(a.rphone) + '</small></span></label>';
+    }).join('');
+    var h = '<div class="progress"><span class="done"><i>۱</i>سبد</span><hr><span class="on"><i>۲</i>آدرس و پرداخت</span><hr><span><i>۳</i>رسید</span></div>' +
+      '<div class="page-h"><h1>تکمیل سفارش</h1></div><div class="two"><div>' +
+      '<section class="box"><h2>آدرس تحویل</h2>' + (addrs || '<p class="muted">هنوز آدرسی ثبت نکردی.</p>') +
+      (CO.newAddr || !u.addresses.length ? addrForm(null, 'addr-co') : '<button type="button" class="btn sm soft" data-a="addr-new">+ آدرس جدید</button>') + '</section>' +
+      '<section class="box"><h2>روزهای ارسال</h2>' + t.groups.map(function (g) {
+        return '<div class="ticket-h" style="border-radius:16px;margin-bottom:10px;border:0">' + calPage(g.ship, 'sm') + '<div><h2 style="font-size:19px">' + tueLabel(g.ship) + '</h2><p>' + g.lines.map(function (l) { return fa(l.qty) + ' × ' + lineTitle(l); }).join('، ') + '</p></div></div>';
+      }).join('') + '<a class="link" href="#/cart">ویرایش سبد</a></section>' +
+      '<section class="box"><h2>پرداخت</h2>' + (bal > 0 ? '<div class="switch"><span><b>استفاده از کیف پول</b><small>موجودی: ' + money(bal) + '</small></span><span class="toggle"><input type="checkbox" data-a="usewallet" aria-label="استفاده از موجودی کیف پول"' + (CO.wallet ? ' checked' : '') + '><span></span></span></div>' : '<p class="muted small">موجودی کیف پولت صفره.</p>') +
+      '<label class="radio-card on" style="margin-top:12px"><input type="radio" checked><span><b>پرداخت آنلاین</b><small>با همه‌ی کارت‌های بانکی عضو شتاب</small></span></label></section></div>' +
+      '<aside class="side"><div class="box"><h2>صورت‌حساب</h2>' + rows(t) + (t.cr && t.cr.err ? '<p class="msg err">کد تخفیف: ' + t.cr.err + '</p>' : '') +
+      (CO.err ? '<p class="msg err">' + CO.err + '</p>' : '') +
+      '<div style="margin-top:16px"><button type="button" class="btn wide" data-a="pay">' + (t.pay ? 'پرداخت ' + sep(t.pay) + ' تومان' : 'ثبت سفارش با کیف پول') + '</button></div>' +
+      '<p class="small muted" style="margin:10px 0 0">با ثبت سفارش، شرایط ارسال سه‌شنبه و وزن‌کشی ماهی کامل رو می‌پذیری.</p></div></aside></div>';
+    return h;
+  }
+
+  /* gateway (test) */
+  function vPay(id) {
+    var o = S.orders[id];
+    if (!o || o.status !== 'pending') { return vNotFound(); }
+    return '<div class="gw"><div class="gw-card"><div class="gw-top"><b>درگاه پرداخت</b><span>پذیرنده: پرشین فیش</span></div><div class="gw-test">نسخه‌ی آزمایشی؛ هیچ پولی جابه‌جا نمی‌شه</div><div class="gw-body">' +
+      '<div class="gw-amount"><small>مبلغ قابل پرداخت</small><span class="price">' + sep(o.pay) + ' <small>تومان</small></span></div>' +
+      '<dl><div><dt>شماره‌ی سفارش</dt><dd class="ltr">' + fa(o.id) + '</dd></div><div><dt>بابت</dt><dd>' + (o.kind === 'topup' ? 'افزایش موجودی کیف پول' : 'خرید از پرشین فیش') + '</dd></div></dl>' +
+      '<p class="timer">زمان باقی‌مونده: <span data-timer>۱۰:۰۰</span></p>' +
+      '<button type="button" class="btn wide ok" data-a="gw-ok" data-id="' + o.id + '">پرداخت موفق</button><button type="button" class="btn wide ghost" data-a="gw-fail" data-id="' + o.id + '">انصراف یا پرداخت ناموفق</button>' +
+      '<p class="tiny">در نسخه‌ی اصلی، اینجا صفحه‌ی درگاه بانکی خودتون باز می‌شه و اطلاعات کارت فقط اونجا وارد می‌شه.</p></div></div></div>';
+  }
+
+  /* invoice */
+  function invoice(o, u) {
+    var ln = 0, lines = o.lines.map(function (l) {
+      ln++;
+      var w = '';
+      if (l.pid === 'whole') {
+        w = l.weights ? '<small>وزن واقعی: ' + l.weights.map(kg).join('، ') + ' کیلو</small>' : '<small>وزن واقعی بعد از وزن‌کشی دوشنبه ثبت می‌شه.</small>';
+      }
+      return '<tr><td class="hide-s">' + fa(ln) + '</td><td>' + esc(l.title) + '<small>' + esc(l.meta) + '، ارسال ' + tueLabel(l.ship) + '</small>' + w + '</td><td class="n">' + fa(l.qty) + '</td><td class="n hide-s">' + sep(l.unit) + '</td><td class="n">' + sep(l.unit * l.qty) + '</td></tr>';
+    }).join('');
+    var a = o.addr || {};
+    return '<article class="invoice" id="invoice"><div class="inv-h"><div class="brand"><img src="img/logo.webp" alt=""><div><h2>فاکتور فروش</h2><span class="small muted">پرشین فیش</span></div></div>' +
+      '<dl><div><dt>شماره</dt><dd class="ltr">' + fa(o.id) + '</dd></div><div><dt>تاریخ</dt><dd>' + dmy(o.paidAt || o.created) + '</dd></div>' + (o.ref ? '<div><dt>کد پیگیری</dt><dd class="ltr">' + fa(o.ref) + '</dd></div>' : '') + '</dl></div>' +
+      '<div class="parties"><div><b>خریدار</b>' + esc(u ? u.name : '') + '<br><span class="ltr">' + fa(o.phone) + '</span></div><div><b>تحویل</b>' + (a.addr ? addrLine(a) + '<br>تحویل‌گیرنده: ' + esc(a.recv) + '، ' + esc(a.rphone) : '') + '</div></div>' +
+      '<table class="inv-t"><thead><tr><th class="hide-s">#</th><th>شرح</th><th class="n">تعداد</th><th class="n hide-s">قیمت واحد</th><th class="n">مبلغ (تومان)</th></tr></thead><tbody>' + lines + '</tbody></table>' +
+      '<div class="inv-sum">' + rows({ sub: o.sub, disc: o.disc, ship: o.ship, wallet: o.wallet, pay: o.pay, groups: o.ships.map(function (s) { return { ship: s }; }) }, 'پرداخت‌شده از درگاه') + '</div>' +
+      (o.code ? '<p class="inv-note">کد تخفیف: <span class="ltr">' + esc(o.code) + '</span></p>' : '') +
+      '<p class="inv-note">برای ماهی کامل، مبلغ سقف وزن هر سایز دریافت شده. بعد از وزن‌کشی، اختلاف وزن ماهی‌های سبک‌تر به کیف پول برمی‌گرده.</p>' +
+      (o.status === 'paid' ? '<span class="stamp">پرداخت شد</span>' : '') + '</article>';
+  }
+  function vDone(id) {
+    var o = S.orders[id], u = me();
+    if (!o || o.status !== 'paid' || !u || o.phone !== u.phone) { return vNotFound(); }
+    return '<div class="result ok"><span class="mark">' + ICONS.check + '</span><h1>پرداخت موفق بود</h1><p>سفارشت ثبت شد. ماهی‌ها دوشنبه صید و وزن‌کشی می‌شن و ' + o.ships.map(tueLabel).join(' و ') + ' روی یخ به دستت می‌رسن.</p>' +
+      '<div class="actions"><button type="button" class="btn" data-a="print">چاپ یا ذخیره‌ی فاکتور</button><a class="btn ghost" href="#/account/orders/' + o.id + '">پیگیری سفارش</a></div></div>' + invoice(o, u);
+  }
+  function vFail(id) {
+    var o = S.orders[id];
+    if (!o) { return vNotFound(); }
+    var top = o.kind === 'topup';
+    return '<div class="result fail"><span class="mark">' + ICONS.x + '</span><h1>پرداخت ناموفق بود</h1><p>پرداخت انجام نشد یا لغو شد. ' + (top ? 'موجودی کیف پولت تغییری نکرده.' : 'سبد خریدت سر جاشه و می‌تونی دوباره پرداخت کنی.') + ' اگه مبلغی از حسابت کم شده، بانک خودکار برش می‌گردونه.</p>' +
+      '<p class="small">شماره‌ی سفارش: <span class="ltr">' + fa(o.id) + '</span></p>' +
+      '<div class="actions">' + (top ? '<a class="btn" href="#/account/wallet">برگشت به کیف پول</a>' : '<a class="btn" href="#/checkout">دوباره پرداخت کن</a><a class="btn ghost" href="#/cart">برگشت به سبد</a>') + '</div></div>';
+  }
+  function vInvoice(id) {
+    var o = S.orders[id], u = me();
+    if (!o || !u || o.phone !== u.phone) { return vNotFound(); }
+    return '<div class="actions no-print" style="justify-content:space-between;margin:0 auto 14px;max-width:760px"><a class="link" href="#/account/orders/' + o.id + '">برگشت به سفارش</a><button type="button" class="btn sm" data-a="print">چاپ یا ذخیره</button></div>' + invoice(o, u);
+  }
+
+  /* account */
+  var ACC = [['', 'خلاصه', 'home'], ['wallet', 'کیف پول', 'wallet'], ['orders', 'سفارش‌ها', 'box'], ['addresses', 'آدرس‌ها', 'pin'], ['profile', 'اطلاعات حساب', 'user']];
+  var ADDR = { edit: null };
+  function statusOf(o) {
+    if (o.status === 'failed') { return ['ناموفق', 'fail', 0]; }
+    if (o.status === 'pending') { return ['در انتظار پرداخت', '', 0]; }
+    var now = Date.now(), last = msOf(o.ships[o.ships.length - 1]) - 3.5 * 3600e3, mon = last - DAY;
+    if (now >= last + DAY) { return ['تحویل شد', 'done', 4]; }
+    if (now >= last) { return ['ارسال شد', 'ship', 3]; }
+    if (now >= mon) { return ['وزن‌کشی و بسته‌بندی', 'ship', 2]; }
+    return ['ثبت شد', 'paid', 1];
+  }
+  function vAccount(tab, id) {
+    var u = me();
+    var nav = '<nav class="acc-nav" aria-label="بخش‌های حساب">' + ACC.map(function (a) { return '<a href="#/account' + (a[0] ? '/' + a[0] : '') + '" class="' + (tab === a[0] ? 'on' : '') + '">' + ICONS[a[2]] + a[1] + '</a>'; }).join('') + '</nav>';
+    var body = '';
+    var sample = u.sample ? '<p class="sample">برای اینکه بخش‌ها رو ببینی، این حساب با چند سفارش و تراکنش نمونه پر شده.</p>' : '';
+    if (tab === '') {
+      var os = myOrders().filter(function (o) { return o.status === 'paid'; }), next = os.filter(function (o) { return statusOf(o)[2] < 4; })[0];
+      body = '<div class="hello"><h1>سلام ' + esc(u.name.split(' ')[0]) + '</h1></div>' + sample + walletCard(u) +
+        '<div class="tiles"><a class="tile" href="#/account/orders"><small>سفارش‌ها</small><b>' + fa(os.length) + '</b></a><a class="tile" href="#/account/addresses"><small>آدرس‌ها</small><b>' + fa(u.addresses.length) + '</b></a></div>' +
+        (next ? '<div class="sec-h"><h2>سفارش در جریان</h2></div>' + orderCard(next) : '<div class="sec-h"><h2>سه‌شنبه‌ی بعدی</h2></div><a class="ocard" href="#/">' + calPage(tuesdays()[0], 'sm') + '<div><h3>' + tueLabel(tuesdays()[0]) + '</h3><small>مهلت سفارش: ' + cutLabel(tuesdays()[0]) + '</small></div><span class="go btn sm">سفارش</span></a>');
+    } else if (tab === 'wallet') {
+      body = '<div class="page-h"><h1>کیف پول</h1></div>' + sample + walletCard(u, true) +
+        '<div class="box" style="margin-top:14px" id="topup"><h2>افزایش موجودی</h2><div class="amounts">' + [200000, 500000, 1000000, 2000000].map(function (v) { return '<button type="button" class="chip" data-a="topup" data-v="' + v + '"><b>' + sep(v) + '</b><small>تومان</small></button>'; }).join('') + '</div><p class="small muted" style="margin:0">پرداخت از درگاه بانکی انجام می‌شه و موجودی فوراً اضافه می‌شه.</p></div>' +
+        '<div class="box" style="margin-top:14px"><h2>کیف پول چطور کار می‌کنه؟</h2><div class="trust" style="margin-top:0;font-size:14.5px"><div>' + ICONS.scale + 'اختلاف وزن ماهی‌های سبک‌تر بعد از وزن‌کشی دوشنبه به کیف پولت میاد.</div><div>' + ICONS.gift + 'هدیه‌ها و برگشت‌ها هم اینجا جمع می‌شن.</div><div>' + ICONS.wallet + 'موقع پرداخت، تمام یا بخشی از مبلغ رو از کیف پول بده.</div></div></div>' +
+        '<div class="sec-h"><h2>تراکنش‌ها</h2></div>' + txList(u);
+    } else if (tab === 'orders' && id) {
+      var o = S.orders[id];
+      if (!o || o.phone !== u.phone) { body = vNotFound(); } else {
+        var st = statusOf(o);
+        body = '<nav class="crumb"><a href="#/account/orders">سفارش‌ها</a> / <span class="ltr">' + fa(o.id) + '</span></nav><div class="page-h"><h1>سفارش <span class="ltr">' + fa(o.id) + '</span></h1><span class="pill ' + st[1] + '">' + st[0] + '</span></div>' +
+          (o.status === 'paid' ? '<div class="box"><div class="timeline">' + ['ثبت شد', 'وزن‌کشی و بسته‌بندی', 'ارسال شد', 'تحویل شد'].map(function (s, i) { return '<div class="' + (i < st[2] ? 'on' : '') + '">' + s + '</div>'; }).join('') + '</div></div>' : '') +
+          o.ships.map(function (sh) {
+            return '<section class="ticket" style="margin-top:14px"><div class="ticket-h">' + calPage(sh, 'sm') + '<div><h2>ارسال ' + tueLabel(sh) + '</h2><p>' + addrLine(o.addr) + '</p></div></div>' + o.lines.filter(function (l) { return l.ship === sh; }).map(function (l) {
+              var w = '';
+              if (l.pid === 'whole') {
+                if (l.weights) {
+                  var back = l.weights.reduce(function (a, x) { return a + (x < l.max ? l.unit * (l.max - x) / l.max : 0); }, 0);
+                  w = '<div class="weigh">وزن‌کشی شد: ' + l.weights.map(function (x) { return kg(x) + ' کیلو'; }).join('، ') + '. ' + (back > 0 ? sep(Math.round(back / 100) * 100) + ' تومان به کیف پولت برگشت.' : 'همه هم‌وزن یا سنگین‌تر بودن؛ مهمون ما.') + '</div>';
+                } else { w = '<div class="weigh wait">دوشنبه وزن‌کشی می‌شه و اختلاف وزن به کیف پولت برمی‌گرده.</div>'; }
+              }
+              return '<div class="line">' + thumb(l.pid) + '<div><h3>' + esc(l.title) + '</h3><div class="meta">' + fa(l.qty) + ' عدد، ' + esc(l.meta) + '</div>' + w + '</div><div class="lp"><span class="price">' + sep(l.unit * l.qty) + '</span></div></div>';
+            }).join('') + '</section>';
+          }).join('') +
+          '<div class="box" style="margin-top:14px">' + rows(o, o.status === 'paid' ? 'پرداخت‌شده' : 'مبلغ') + '<div class="actions" style="justify-content:flex-start">' + (o.status === 'paid' ? '<a class="btn sm" href="#/invoice/' + o.id + '">فاکتور</a>' : '') + '</div></div>';
+      }
+    } else if (tab === 'orders') {
+      var list = myOrders();
+      body = '<div class="page-h"><h1>سفارش‌ها</h1></div>' + sample + (list.length ? '<div class="orders">' + list.map(orderCard).join('') + '</div>' : '<div class="empty"><img src="img/box0.webp" alt=""><h1>هنوز سفارشی نداری</h1><a class="btn" href="#/">رفتن به محصولات</a></div>');
+    } else if (tab === 'addresses') {
+      body = '<div class="page-h"><h1>آدرس‌ها</h1>' + (ADDR.edit ? '' : '<button type="button" class="btn sm soft" data-a="addr-add">+ آدرس جدید</button>') + '</div>' +
+        (ADDR.edit === 'new' ? addrForm(null, 'addr-acc') : '') +
+        u.addresses.map(function (a) {
+          if (ADDR.edit === a.id) { return addrForm(a, 'addr-acc'); }
+          return '<div class="addr"><h3>' + esc(a.title || 'آدرس') + (a.def ? '<span class="pill paid">پیش‌فرض</span>' : '') + '</h3><p>' + addrLine(a) + '</p><p>تحویل‌گیرنده: ' + esc(a.recv) + '، <span class="ltr">' + esc(a.rphone) + '</span></p><div class="acts">' +
+            '<button type="button" class="link" data-a="addr-edit" data-id="' + a.id + '">ویرایش</button>' + (a.def ? '' : '<button type="button" class="link" data-a="addr-def" data-id="' + a.id + '">پیش‌فرض کن</button>') + '<button type="button" class="link red" data-a="addr-del" data-id="' + a.id + '">حذف</button></div></div>';
+        }).join('') + (!u.addresses.length && !ADDR.edit ? '<p class="muted">هنوز آدرسی ثبت نکردی.</p>' : '');
+    } else if (tab === 'profile') {
+      body = '<div class="page-h"><h1>اطلاعات حساب</h1></div><form class="box" data-form="profile"><div class="field"><label for="pn">نام و نام خانوادگی</label><input id="pn" name="name" value="' + esc(u.name) + '"></div>' +
+        '<div class="field"><label>شماره موبایل</label><input class="ltr" value="' + fa(u.phone) + '" disabled><span class="hint">ورود با همین شماره و کد پیامکی انجام می‌شه.</span></div>' +
+        '<div class="switch" style="margin-bottom:14px"><span><b>یادآوری پیامکی هر هفته</b><small>قبل از بسته شدن سفارش‌های سه‌شنبه</small></span><span class="toggle"><input type="checkbox" name="sms" aria-label="یادآوری پیامکی"' + (u.sms ? ' checked' : '') + '><span></span></span></div>' +
+        '<button class="btn sm" type="submit">ذخیره</button></form><div class="box"><button type="button" class="btn sm ghost" data-a="logout">خروج از حساب</button></div>';
+    }
+    return '<div class="acc">' + nav + '<div>' + body + '</div></div>';
+  }
+  function walletCard(u, noLink) {
+    return '<div class="walletcard"><small>موجودی کیف پول</small><span class="price">' + sep(balance(u)) + ' <small>تومان</small></span><div class="row">' +
+      (noLink ? '<a class="btn" href="#topup" data-a="scroll-topup">افزایش موجودی</a>' : '<a class="btn" href="#/account/wallet">جزئیات کیف پول</a>') + '<a class="btn ghost" href="#/">خرید</a></div></div>';
+  }
+  function txList(u) {
+    var tx = u.tx.slice().sort(function (a, b) { return b.at - a.at; });
+    if (!tx.length) { return '<p class="muted">هنوز تراکنشی نداری.</p>'; }
+    return '<div class="txs">' + tx.map(function (t) {
+      var inn = t.amt > 0;
+      return '<div class="tx ' + (inn ? 'in' : 'out') + '"><span class="ic">' + (inn ? ICONS.plus : ICONS.minus) + '</span><div><b>' + esc(t.desc) + '</b><small>' + dmy(t.at) + (t.ref ? '، <span class="ltr">' + fa(t.ref) + '</span>' : '') + '</small></div><span class="amt">' + (inn ? '+' : '−') + sep(Math.abs(t.amt)) + '</span></div>';
+    }).join('') + '</div>';
+  }
+  function orderCard(o) {
+    var st = statusOf(o);
+    return '<a class="ocard" href="#/account/orders/' + o.id + '">' + calPage(o.ships[0], 'sm') + '<div><h3>سفارش <span class="ltr">' + fa(o.id) + '</span></h3><small>' + o.lines.map(function (l) { return fa(l.qty) + ' × ' + l.title; }).join('، ') + '</small><span class="pill ' + st[1] + '">' + st[0] + '</span></div><span class="price">' + sep(o.before) + '</span></a>';
+  }
+  function vNotFound() { return '<div class="empty"><h1>اینجا چیزی پیدا نشد</h1><a class="btn" href="#/">برگشت به محصولات</a></div>'; }
+
+  /* ================= actions ================= */
+  function toast(html, ms) {
+    var el = $('#toast'); el.innerHTML = html; el.classList.add('show');
+    clearTimeout(toast.t); toast.t = setTimeout(function () { el.classList.remove('show'); }, ms || 3200);
+  }
+  function addToCart(pid) {
+    var s = sel(pid), l = { pid: pid, sp: s.sp, size: PRODUCTS[pid].kind === 'whole' ? s.size : 0, clean: PRODUCTS[pid].kind === 'whole' ? s.clean : false, ship: s.ship, qty: s.qty };
+    var k = keyOf(l), ex = S.cart.filter(function (x) { return keyOf(x) === k; })[0];
+    if (ex) { ex.qty += l.qty; } else { S.cart.push(l); }
+    save(); chrome();
+    toast('<span>' + lineTitle(l) + ' برای ' + tueLabel(l.ship) + ' به سبد اضافه شد.</span><a href="#/cart">دیدن سبد</a>');
+  }
+  function login(phone, name) {
+    var u = S.users[phone];
+    if (!u) { u = S.users[phone] = { phone: phone, name: name, addresses: [], tx: [], sms: true, created: Date.now() }; seed(u); }
+    S.user = phone; save();
+  }
+  function seed(u) {
+    var t0 = msOf(tuesdays()[0]), ship1 = t0 - 21 * DAY, ship2 = t0 - 7 * DAY;
+    u.sample = true;
+    if (CFG.signupGift) { addTx(u, CFG.signupGift, 'هدیه‌ی عضویت', ship1 - 6 * DAY); }
+    u.addresses.push({ id: uid('A'), title: 'خونه (نمونه)', district: 3, addr: 'خیابان ملاصدرا، کوچه‌ی نمونه، پلاک ۱۲', unit: '۴', post: '', recv: u.name, rphone: fa(u.phone), def: true });
+    var a = u.addresses[0], tr = CFG.species.trout, sa = CFG.species.salmon;
+    var l1 = { pid: 'whole', sp: 'trout', size: 1, clean: true, ship: iso(ship1), qty: 2 };
+    var l2 = { pid: 'f600', sp: 'trout', size: 0, clean: false, ship: iso(ship1), qty: 1 };
+    var o1 = mkOrder(u, [l1, l2], a, null, 0); o1.created = ship1 - 4 * DAY; o1.paidAt = o1.created; o1.status = 'paid'; o1.ref = '48213977';
+    o1.lines[0].weights = [1.32, 1.37];
+    var back = o1.lines[0].weights.reduce(function (s, x) { return s + o1.lines[0].unit * (o1.lines[0].max - x) / o1.lines[0].max; }, 0);
+    addTx(u, Math.round(back / 100) * 100, 'برگشت اختلاف وزن ماهی', ship1 - DAY + 15 * 3600e3, o1.id);
+    var l3 = { pid: 'f1200', sp: 'salmon', size: 0, clean: false, ship: iso(ship2), qty: 1 };
+    var o2 = mkOrder(u, [l3], a, null, CFG.signupGift); o2.created = ship2 - 3 * DAY; o2.paidAt = o2.created; o2.status = 'paid'; o2.ref = '50771204';
+    if (o2.wallet) { addTx(u, -o2.wallet, 'پرداخت سفارش', o2.created, o2.id); }
+    o1.sample = o2.sample = true; S.orders[o1.id] = o1; S.orders[o2.id] = o2;
+    void tr; void sa;
+  }
+  function mkOrder(u, lines, addr, code, walletWanted) {
+    var keep = S.code; S.code = code;
+    var t = calc(lines, false); S.code = keep;
+    var w = Math.min(walletWanted || 0, t.before);
+    return {
+      id: uid('PF-'), kind: 'order', phone: u.phone, created: Date.now(), status: 'pending', code: code,
+      lines: lines.map(function (l) { return { pid: l.pid, sp: l.sp, size: l.size, clean: l.clean, ship: l.ship, qty: l.qty, unit: unit(l), title: lineTitle(l), meta: lineMeta(l), max: l.pid === 'whole' ? sizeOf(l).max : null }; }),
+      ships: t.groups.map(function (g) { return g.ship; }), sub: t.sub, disc: t.disc, ship: t.ship, before: t.before, wallet: w, pay: t.before - w,
+      addr: JSON.parse(JSON.stringify(addr))
+    };
+  }
+  function pay() {
+    var u = me(), a = u.addresses.filter(function (x) { return x.id === CO.addr; })[0];
+    if (!a) { CO.err = 'اول یه آدرس تحویل انتخاب یا اضافه کن.'; render(true); return; }
+    var useW = CO.wallet && balance() > 0, t = calc(S.cart, useW);
+    var code = S.code && t.cr && !t.cr.err ? S.code : null;
+    var o = mkOrder(u, S.cart, a, code, useW ? t.wallet : 0);
+    CO.err = ''; S.orders[o.id] = o; save();
+    if (o.pay === 0) { complete(o.id); location.hash = '#/done/' + o.id; } else { location.hash = '#/pay/' + o.id; }
+  }
+  function complete(id) {
+    var o = S.orders[id], u = S.users[o.phone];
+    o.status = 'paid'; o.paidAt = Date.now(); o.ref = String(Math.floor(10000000 + Math.random() * 89999999));
+    if (o.kind === 'topup') { addTx(u, o.pay, 'افزایش موجودی', o.paidAt, o.ref); }
+    else { if (o.wallet) { addTx(u, -o.wallet, 'پرداخت سفارش', o.paidAt, o.id); } S.cart = []; S.code = null; }
+    save();
+  }
+
+  /* ================= router ================= */
+  var current = '';
+  function parse() {
+    var h = location.hash.replace(/^#\/?/, ''), qi = h.indexOf('?'), q = {};
+    if (qi >= 0) { h.slice(qi + 1).split('&').forEach(function (kv) { var p = kv.split('='); q[p[0]] = decodeURIComponent(p[1] || ''); }); h = h.slice(0, qi); }
+    return { parts: h.split('/').filter(Boolean), q: q, raw: location.hash };
+  }
+  function needLogin(next) { if (me()) { return false; } LOGIN.step = 'phone'; LOGIN.err = ''; location.replace('#/login?next=' + encodeURIComponent(next)); return true; }
+  function render(keep) {
+    var r = parse(), p = r.parts, html = '', nav = 'home', title = 'فروشگاه';
+    document.body.classList.remove('has-buybar');
+    switch (p[0]) {
+      case undefined: html = vHome(); break;
+      case 'p': html = vProduct(p[1]); nav = ''; title = PRODUCTS[p[1]] ? PRODUCTS[p[1]].title : title; document.body.classList.add('has-buybar'); break;
+      case 'cart': html = vCart(); nav = 'cart'; title = 'سبد خرید'; break;
+      case 'checkout': if (needLogin('/checkout')) { return; } html = vCheckout(); nav = 'cart'; title = 'تکمیل سفارش'; break;
+      case 'login': if (me()) { location.replace('#' + (r.q.next || '/account')); return; } html = vLogin(r.q.next); nav = 'account'; title = 'ورود'; break;
+      case 'pay': html = vPay(p[1]); nav = ''; title = 'درگاه پرداخت'; break;
+      case 'done': html = vDone(p[1]); nav = ''; title = 'پرداخت موفق'; break;
+      case 'fail': html = vFail(p[1]); nav = ''; title = 'پرداخت ناموفق'; break;
+      case 'invoice': if (needLogin('/invoice/' + p[1])) { return; } html = vInvoice(p[1]); nav = 'account'; title = 'فاکتور'; break;
+      case 'account': if (needLogin('/' + p.join('/'))) { return; } html = vAccount(p[1] || '', p[2]); nav = p[1] === 'wallet' ? 'wallet' : 'account'; title = 'حساب کاربری'; break;
+      case 'faq': html = vFaq(); nav = 'faq'; title = 'سوال‌های پرتکرار'; break;
+      default: html = vNotFound();
+    }
+    var view = $('#view');
+    view.innerHTML = html;
+    document.title = 'پرشین فیش | ' + title;
+    [].forEach.call(document.querySelectorAll('[data-nav]'), function (a) { a.classList.toggle('on', a.getAttribute('data-nav') === nav); });
+    chrome();
+    if (!keep && r.raw !== current) { window.scrollTo(0, 0); view.focus({ preventScroll: true }); }
+    current = r.raw;
+    startTimer();
+  }
+  function chrome() {
+    var n = cartCount();
+    ['#cartCount', '#cartCount2'].forEach(function (s) { var el = $(s); el.textContent = fa(n); el.hidden = !n; });
+    var u = me(); $('#who').textContent = u ? u.name.split(' ')[0] : 'ورود';
+    var t = tuesdays()[0];
+    $('#strip').innerHTML = 'سفارش <b>' + tueLabel(t) + '</b> تا دوشنبه ساعت ' + fa(CFG.cutoffHour) + '؛ ' + left(t) + ' مونده';
+  }
+  var timerId = 0;
+  function startTimer() {
+    clearInterval(timerId);
+    var el = $('[data-timer]'), end = Date.now() + 600e3;
+    timerId = setInterval(function () {
+      if (el && document.body.contains(el)) { var s = Math.max(0, Math.round((end - Date.now()) / 1000)); el.textContent = fa(Math.floor(s / 60)) + ':' + fa(String(s % 60).padStart(2, '0')); }
+      if (Date.now() % 60000 < 1000) { chrome(); var c = $('[data-left]'); if (c) { c.textContent = left(c.getAttribute('data-left')); } }
+    }, 1000);
+  }
+
+  /* ================= events ================= */
+  document.addEventListener('click', function (e) {
+    if (e.target.closest('.skip')) { e.preventDefault(); $('#view').focus(); return; }
+    var b = e.target.closest('[data-a]'); if (!b) { return; }
+    var a = b.getAttribute('data-a'), v = b.getAttribute('data-v'), k = b.getAttribute('data-k'), p = parse().parts, s;
+    if (b.tagName === 'SELECT' || (b.tagName === 'INPUT' && b.type !== 'radio')) { return; }
+    switch (a) {
+      case 'sp': s = sel(p[1]); s.sp = v; if (s.size >= CFG.species[v].sizes.length) { s.size = 0; } render(true); break;
+      case 'size': sel(p[1]).size = +v; render(true); break;
+      case 'qty+': s = sel(p[1]); s.qty = Math.min(20, s.qty + 1); render(true); break;
+      case 'qty-': s = sel(p[1]); s.qty = Math.max(1, s.qty - 1); render(true); break;
+      case 'day': sel(p[1]).ship = v; render(true); break;
+      case 'add': addToCart(p[1]); break;
+      case 'cq+': case 'cq-':
+        S.cart.forEach(function (l) { if (keyOf(l) === k) { l.qty = Math.max(0, Math.min(20, l.qty + (a === 'cq+' ? 1 : -1))); } });
+        S.cart = S.cart.filter(function (l) { return l.qty > 0; }); save(); render(true); break;
+      case 'crm': S.cart = S.cart.filter(function (l) { return keyOf(l) !== k; }); save(); render(true); toast('از سبد حذف شد.'); break;
+      case 'code-rm': S.code = null; save(); render(true); break;
+      case 'addr': CO.addr = b.value; render(true); break;
+      case 'addr-new': CO.newAddr = true; render(true); break;
+      case 'addr-cancel': CO.newAddr = false; ADDR.edit = null; render(true); break;
+      case 'pay': pay(); break;
+      case 'gw-ok': s = S.orders[b.getAttribute('data-id')]; complete(s.id); if (s.kind === 'topup') { location.hash = '#/account/wallet'; setTimeout(function () { toast(sep(s.pay) + ' تومان به کیف پولت اضافه شد.'); }, 50); } else { location.hash = '#/done/' + s.id; } break;
+      case 'gw-fail': s = S.orders[b.getAttribute('data-id')]; s.status = 'failed'; save(); location.hash = '#/fail/' + s.id; break;
+      case 'print': window.print(); break;
+      case 'lback': LOGIN.step = 'phone'; LOGIN.err = ''; render(true); break;
+      case 'logout': S.user = null; save(); location.hash = '#/'; toast('از حساب خارج شدی.'); break;
+      case 'topup': s = { id: uid('TU-'), kind: 'topup', phone: me().phone, created: Date.now(), status: 'pending', pay: +v }; S.orders[s.id] = s; save(); location.hash = '#/pay/' + s.id; break;
+      case 'scroll-topup': e.preventDefault(); $('#topup').scrollIntoView({ behavior: 'smooth' }); break;
+      case 'addr-add': ADDR.edit = 'new'; render(true); break;
+      case 'addr-edit': ADDR.edit = b.getAttribute('data-id'); render(true); break;
+      case 'addr-def': me().addresses.forEach(function (x) { x.def = x.id === b.getAttribute('data-id'); }); save(); render(true); break;
+      case 'addr-del': if (window.confirm('این آدرس حذف بشه؟')) { var u = me(); u.addresses = u.addresses.filter(function (x) { return x.id !== b.getAttribute('data-id'); }); if (u.addresses.length && !u.addresses.some(function (x) { return x.def; })) { u.addresses[0].def = true; } save(); render(true); } break;
+    }
+  });
+  document.addEventListener('change', function (e) {
+    var b = e.target, a = b.getAttribute('data-a'), p = parse().parts;
+    if (a === 'clean') { sel(p[1]).clean = b.checked; render(true); }
+    if (a === 'usewallet') { CO.wallet = b.checked; render(true); }
+    if (a === 'addr') { CO.addr = b.value; render(true); }
+    if (a === 'cship') {
+      var from = b.getAttribute('data-from'), to = b.value;
+      S.cart.forEach(function (l) { if (l.ship === from) { l.ship = to; } });
+      var merged = {}; S.cart.forEach(function (l) { var kk = keyOf(l); if (merged[kk]) { merged[kk].qty += l.qty; } else { merged[kk] = l; } });
+      S.cart = Object.keys(merged).map(function (kk) { return merged[kk]; }); save(); render(true); toast('روز ارسال به ' + tueLabel(to) + ' تغییر کرد.');
+    }
+  });
+  function phoneOf(v) { v = en(v).replace(/\D/g, ''); if (v.indexOf('98') === 0 && v.length === 12) { v = '0' + v.slice(2); } if (v.length === 10 && v[0] === '9') { v = '0' + v; } return /^09\d{9}$/.test(v) ? v : null; }
+  document.addEventListener('submit', function (e) {
+    var f = e.target, kind = f.getAttribute('data-form'); if (!kind) { return; }
+    e.preventDefault();
+    var fd = {}; [].forEach.call(f.elements, function (el) { if (el.name) { fd[el.name] = el.type === 'checkbox' ? el.checked : el.value.trim(); } });
+    var next = f.getAttribute('data-next') || '/account';
+    if (kind === 'remind') {
+      var ph = phoneOf(fd.phone || '');
+      if (!ph) { toast('شماره موبایل رو درست وارد کن، مثل ۰۹۱۲۳۴۵۶۷۸۹'); return; }
+      if (S.leads.indexOf(ph) < 0) { S.leads.push(ph); save(); }
+      f.reset(); toast('ثبت شد؛ هر هفته قبل از بسته شدن سفارش‌ها یادت می‌ندازیم.');
+    } else if (kind === 'code') {
+      var c = en(fd.code || '').toUpperCase().replace(/\s/g, '');
+      if (!c) { return; }
+      S.code = c; save(); render(true);
+      var t = calc(S.cart, false); toast(t.cr && !t.cr.err ? 'کد تخفیف اعمال شد.' : 'کد تخفیف اعمال نشد.');
+    } else if (kind === 'lphone') {
+      var p2 = phoneOf(fd.phone || '');
+      if (!p2) { LOGIN.err = 'شماره موبایل باید ۱۱ رقم و با ۰۹ شروع بشه.'; LOGIN.phone = fd.phone; render(true); return; }
+      LOGIN.phone = p2; LOGIN.code = String(Math.floor(10000 + Math.random() * 89999)); LOGIN.step = 'code'; LOGIN.err = ''; render(true);
+      setTimeout(function () { var i = $('#otp'); if (i) { i.focus(); } }, 50);
+    } else if (kind === 'lcode') {
+      if (en(fd.code || '') !== LOGIN.code) { LOGIN.err = 'کد درست نیست.'; render(true); return; }
+      if (S.users[LOGIN.phone]) { login(LOGIN.phone); LOGIN.step = 'phone'; location.hash = '#' + next; toast('خوش برگشتی!'); }
+      else { LOGIN.step = 'name'; LOGIN.err = ''; render(true); setTimeout(function () { var i = $('#nm'); if (i) { i.focus(); } }, 50); }
+    } else if (kind === 'lname') {
+      if ((fd.name || '').length < 2) { LOGIN.err = 'اسمت رو بنویس.'; render(true); return; }
+      login(LOGIN.phone, fd.name); LOGIN.step = 'phone'; location.hash = '#' + next;
+      toast(CFG.signupGift ? 'حسابت ساخته شد و ' + sep(CFG.signupGift) + ' تومان هدیه به کیف پولت اضافه شد.' : 'حسابت ساخته شد.');
+    } else if (kind === 'addr-co' || kind === 'addr-acc') {
+      var errEl = f.querySelector('[data-err]');
+      var rp = phoneOf(fd.rphone || '');
+      if (!fd.addr || fd.addr.length < 8) { errEl.textContent = 'نشانی رو کامل بنویس.'; return; }
+      if (!fd.recv) { errEl.textContent = 'اسم تحویل‌گیرنده رو بنویس.'; return; }
+      if (!rp) { errEl.textContent = 'موبایل تحویل‌گیرنده درست نیست.'; return; }
+      var u = me(), id = f.getAttribute('data-id'), rec = { title: fd.title || 'آدرس', district: +fd.district, addr: fd.addr, unit: fd.unit, post: en(fd.post || ''), recv: fd.recv, rphone: fa(rp) };
+      if (id) { u.addresses.forEach(function (x) { if (x.id === id) { Object.assign(x, rec); } }); }
+      else { rec.id = uid('A'); rec.def = !u.addresses.length; u.addresses.push(rec); if (kind === 'addr-co') { CO.addr = rec.id; } }
+      CO.newAddr = false; ADDR.edit = null; save(); render(true); toast('آدرس ذخیره شد.');
+    } else if (kind === 'profile') {
+      var me2 = me(); if ((fd.name || '').length >= 2) { me2.name = fd.name; } me2.sms = !!fd.sms; save(); render(true); toast('ذخیره شد.');
+    }
+  });
+  addEventListener('hashchange', function () { render(false); });
+  addEventListener('storage', function (e) { if (e.key === KEY) { S = load(); render(true); } });
+  render(false);
+})();

@@ -35,6 +35,8 @@ h1,h2,h3{font-family:var(--disp);font-weight:400;line-height:1.3;margin:0;text-w
 .tool{position:relative;display:flex;align-items:center;gap:6px;height:44px;min-width:44px;padding:0 10px;border-radius:22px;text-decoration:none;font-size:14px;font-weight:700}
 .tool svg,.tabbar svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .tool-t{max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gift-tag{font:700 11.5px/1 "Estedad",sans-serif;background:var(--red);color:#fff;padding:5px 8px;border-radius:10px;white-space:nowrap}
+.gift-tag[hidden]{display:none}
 .cart-tool{background:var(--ink);color:#fff;padding:0 14px}
 .count{position:absolute;top:2px;left:2px;min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:var(--red);color:#fff;font:400 13px/20px var(--disp);text-align:center}
 .strip{background:var(--teal);color:#EAF5F2;font-size:13.5px;font-weight:600;text-align:center;padding:7px 12px;line-height:1.5}
@@ -101,6 +103,31 @@ main{display:block;max-width:1180px;margin:0 auto;padding:22px 16px 120px;outlin
 .pfoot .price{font-size:22px;color:var(--purple)}
 .pfoot .price small{font:600 12.5px Estedad;color:var(--mute)}
 .pfoot .go{height:42px;padding:0 18px;border-radius:21px;background:var(--red);color:#fff;font:400 16px/42px var(--disp)}
+
+/* gift and referral */
+.gift{margin-top:16px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:14px;align-items:center;padding:18px;border-radius:26px;background:linear-gradient(120deg,#EC2D29 0%,#C21F45 100%);color:#fff;position:relative;overflow:hidden;box-shadow:0 16px 34px rgba(236,45,41,.22)}
+.gift::after{content:"";position:absolute;left:-26px;top:-34px;width:150px;height:150px;border-radius:50%;background:rgba(255,255,255,.08);pointer-events:none}
+.gift .gi{width:58px;height:58px;border-radius:18px;background:rgba(255,255,255,.16);display:grid;place-items:center}
+.gift .gi svg{width:32px;height:32px;stroke:#fff;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.gift h2{font-size:clamp(22px,6vw,28px)}
+.gift p{margin:4px 0 0;color:#FFE3E1;font-size:14.5px;line-height:1.75}
+.gift .btn{grid-column:1/-1;position:relative;z-index:1;background:#fff;color:#C21F45;box-shadow:none}
+@media(min-width:700px){.gift{grid-template-columns:auto minmax(0,1fr) auto;padding:20px 24px}.gift .btn{grid-column:auto}}
+.gift.ref{background:linear-gradient(120deg,#4B3183 0%,#2F6F6A 120%);box-shadow:0 16px 34px rgba(75,49,131,.22)}
+.gift.ref p{color:#E3DCF3}
+.gift.ref .btn{color:var(--purple)}
+.gift.sm{margin:0 0 14px;padding:14px;border-radius:22px;gap:10px}
+.gift.sm .gi{width:46px;height:46px;border-radius:14px}.gift.sm .gi svg{width:26px;height:26px}
+.gift.sm h2{font-size:20px}.gift.sm p{font-size:13.5px}
+.gift.sm .btn{grid-column:1/-1;height:46px;font-size:17px}
+.gift-mini{display:flex;gap:10px;align-items:center;justify-content:center;text-align:right;padding:10px 14px;border-radius:14px;background:var(--red2);color:#8E1C19;font-weight:700;font-size:14px;margin:-6px 0 16px;line-height:1.6}
+.gift-mini svg{width:24px;height:24px;flex:none;stroke:var(--red);fill:none;stroke-width:1.8}
+.gift-mini b{font:400 17px var(--disp);color:var(--red)}
+.refcode{font:700 18px/1 "Estedad",sans-serif;letter-spacing:.08em;color:var(--purple)}
+.share{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.tx.wait .ic{background:var(--paper2);color:var(--mute)}
+.chips.bands{display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));margin-top:10px}
+.chips.bands .chip b{font:700 16px/1.35 "Estedad",sans-serif;word-spacing:1px}
 
 /* how it works */
 .steps{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;counter-reset:s}
@@ -204,6 +231,7 @@ main{display:block;max-width:1180px;margin:0 auto;padding:22px 16px 120px;outlin
 .box h2{font-size:22px;color:var(--purple);margin-bottom:10px}
 .code{display:flex;gap:8px}
 .code input{flex:1;height:48px;border-radius:14px;border:1.5px dashed rgba(75,49,131,.4);background:#fff;padding:0 14px;font-size:16px;letter-spacing:.06em;text-transform:uppercase;direction:ltr;text-align:right}
+.code input#reflink{text-transform:none;letter-spacing:0;font-size:14px;text-align:left;min-width:0}
 .code .btn{height:48px;font-size:16px;padding:0 18px;box-shadow:none}
 .msg{margin-top:8px;font-size:13.5px;font-weight:600}
 .msg.err{color:var(--red)}.msg.ok{color:var(--ok)}
@@ -379,6 +407,7 @@ main{display:block;max-width:1180px;margin:0 auto;padding:22px 16px 120px;outlin
 .tabbar a{position:relative;display:grid;justify-items:center;gap:2px;padding:9px 0 8px;text-decoration:none;font-size:12px;font-weight:700;color:var(--mute)}
 .tabbar a.on{color:var(--purple)}
 .tabbar .count{top:4px;left:calc(50% - 24px)}
+.tabbar .gift-tag{position:absolute;top:3px;left:calc(50% - 38px);font-size:10px;padding:3px 6px}
 @media(min-width:900px){.tabbar{display:none}main{padding-bottom:60px}}
 .foot{background:var(--ink);color:#D6E4E0;padding:30px 16px calc(100px + env(safe-area-inset-bottom))}
 @media(min-width:900px){.foot{padding-bottom:30px}}

@@ -75,6 +75,9 @@ main{display:block;max-width:1180px;margin:0 auto;padding:22px 16px 120px;outlin
 .week p{margin:6px 0 0;color:var(--mute);font-size:15px}
 .week .cd{margin-top:10px;display:inline-flex;gap:8px;align-items:center;background:var(--teal2);color:var(--teal);border-radius:12px;padding:6px 12px;font-weight:700;font-size:14px}
 .week .cd b{font:400 17px var(--disp)}
+.week .cals{display:flex;gap:12px}
+.week.multi .cal:nth-child(2){transform:rotate(3deg)}
+@media(max-width:599px){.week.multi{grid-template-columns:1fr}.week.multi .cals{justify-content:center;padding-top:4px}.week.multi>div:last-child{text-align:center}}
 
 /* tear-off calendar page */
 .cal{display:block;width:82px;flex:none;border-radius:12px;background:#fff;box-shadow:0 1px 0 var(--line),0 8px 18px rgba(22,48,45,.1);overflow:hidden;text-align:center;font-family:var(--disp);position:relative}

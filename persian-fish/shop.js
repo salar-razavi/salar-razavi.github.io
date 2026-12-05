@@ -205,8 +205,16 @@
       return '<a class="pcard" href="#/p/' + id + '"><div class="pimg' + (p.kind === 'whole' ? ' whole' : (p.grams === 1200 ? ' big' : '')) + '"><span class="ptag' + (p.staff ? ' staff' : '') + '">' + tag + '</span>' + ice + '<img src="' + p.img + '" alt="" loading="lazy"></div>' +
         '<div class="pbody"><h3>' + p.title + '</h3><p>' + p.lead + '</p><div class="pfoot"><span class="price"><small>از </small>' + sep(from) + ' <small>تومان</small></span><span class="go">انتخاب</span></div></div></a>';
     }).join('');
-    return '<section class="week">' + calPage(t, 'lg') +
-      '<div><h1>ماهی تازه برای ' + dayLabel(t) + '</h1><p>' + (sp ? sp.note : 'صید یک روز قبل از ارسال، روی یخ به همه‌ی منطقه‌های تهران.') + '</p><span class="cd">مهلت سفارش: <b data-left="' + t + '">' + left(t) + '</b></span></div></section>' +
+    // during the special stretch, show every special delivery day still open (e.g. 25 and 29 Azar)
+    var spDays = sp ? shipDates().filter(function (d) { return d <= sp.until; }) : [];
+    var multi = spDays.length > 1;
+    var hero = multi
+      ? '<section class="week multi"><div class="cals">' + spDays.map(function (d) { return calPage(d, 'lg'); }).join('') + '</div>' +
+        '<div><h1>ماهی تازه برای ' + spDays.map(function (d) { return jp(msOf(d)).day; }).join(' و ') + ' ' + jp(msOf(spDays[0])).month + '</h1><p>' + spDays.map(dayLabel).join(' و ') + '، روی یخ به همه‌ی منطقه‌های تهران. از ماه بعد دوباره هر ' + WD[CFG.weekday] + '.</p>' +
+        '<span class="cd">مهلت سفارش ' + dm(msOf(t)) + ': <b data-left="' + t + '">' + left(t) + '</b></span></div></section>'
+      : '<section class="week">' + calPage(t, 'lg') +
+        '<div><h1>ماهی تازه برای ' + dayLabel(t) + '</h1><p>' + (sp ? sp.note : 'صید یک روز قبل از ارسال، روی یخ به همه‌ی منطقه‌های تهران.') + '</p><span class="cd">مهلت سفارش: <b data-left="' + t + '">' + left(t) + '</b></span></div></section>';
+    return hero +
       (me() ? refBanner() : giftBanner()) +
       '<div class="sec-h"><h2>محصولات</h2><p>قزل‌آلا و قزل‌سالمون</p></div><div class="pgrid">' + cards + '</div>' +
       '<div class="sec-h"><h2>سفارش چطور کار می‌کنه؟</h2></div><div class="steps">' +
